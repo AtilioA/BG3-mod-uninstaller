@@ -14,9 +14,10 @@ local UninstalledChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstalled_Mod
 local UninstallFailedChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstall_Mod_Failed")
 local LoadTemplatesChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Server_Should_Load_Templates")
 
--- Function to create a table with item info
+-- Function to create a table with item info (Icon, Rarity, Name, StatName, Description)
 -- Courtesy of Aahz
-local function createItemInfoTable(tabHeader, icon, rarity, name, statName, description, descriptionWidth)
+local function createItemInfoTable(tabHeader, item)
+    local icon, rarity, name, statName, description = item.Icon, item.Rarity, item.Name, item.StatName, item.Description
     local itemInfoTable = tabHeader:AddTable("ItemInfo", 2)
 
     itemInfoTable.Borders = true
@@ -52,8 +53,7 @@ local function createItemInfoTable(tabHeader, icon, rarity, name, statName, desc
         if itemIcon then itemIcon.IDContext = statName .. "_Icon" end
     end
 
-    local itemDescription =
-        descriptionCell:AddText(UIHelpers:Wrap(description or "No description provided.", descriptionWidth or 33))
+    local itemDescription = descriptionCell:AddText(UIHelpers:Wrap(description or "No description provided.", 33))
     itemDescription.IDContext = statName .. "_DescriptionText"
 
     return itemInfoTable
@@ -292,14 +292,13 @@ local function renderTemplates(modDataGroup, selectedModUUID)
     templateCollapsing.DefaultOpen = true
 
     for _, template in ipairs(templates) do
-        createItemInfoTable(
-            templateCollapsing,
-            template.Icon or "",
-            template.Rarity,
-            template.DisplayName or template.Name or "<Name>",
-            template.Stats or "<StatName>",
-            template.Description or Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036")
-        )
+        createItemInfoTable(templateCollapsing, {
+            Icon = template.Icon or "",
+            Rarity = template.Rarity,
+            Name = template.DisplayName or template.Name or "<Name>",
+            StatName = template.Stats or "<StatName>",
+            Description = template.Description or Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036"),
+        })
     end
 
     return true
@@ -336,15 +335,13 @@ local function renderStatEntries(modDataGroup, selectedModUUID)
 
         for _, statEntry in ipairs(statEntries) do
             local stat = Ext.Stats.Get(statEntry)
-            createItemInfoTable(
-                statCollapsing,
-                stat.Icon or "",
-                nil, -- rarity (not applicable for stats)
-                Ext.Loca.GetTranslatedString(stat.DisplayName) or stat.Name or "<Name>",
-                stat.Name or "<StatName>",
-                Ext.Loca.GetTranslatedString(stat.Description)
-                    or Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036")
-            )
+            createItemInfoTable(statCollapsing, {
+                Icon = stat.Icon or "",
+                Name = Ext.Loca.GetTranslatedString(stat.DisplayName) or stat.Name or "<Name>",
+                StatName = stat.Name or "<StatName>",
+                Description = Ext.Loca.GetTranslatedString(stat.Description)
+                    or Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036"),
+            })
         end
     end
 
