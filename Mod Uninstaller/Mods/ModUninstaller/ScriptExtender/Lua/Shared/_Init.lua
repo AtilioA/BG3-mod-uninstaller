@@ -13,34 +13,32 @@ local function updateLoca()
         for line in string.gmatch(contents, "([^\r\n]+)\r*\n") do
             local handle, value = string.match(line, '<content contentuid="(%w+)".->(.+)</content>')
             if handle ~= nil and value ~= nil then
-                value = value:gsub("&[lg]t;", {
-                    ['&lt;'] = "<",
-                    ['&gt;'] = ">"
+                ---@type string
+                local translated = value:gsub("&[lg]t;", {
+                    ["&lt;"] = "<",
+                    ["&gt;"] = ">",
                 })
-                Ext.Loca.UpdateTranslatedString(handle, value)
+                Ext.Loca.UpdateTranslatedString(handle, translated)
             end
         end
     end
 end
 
-if Ext.Debug.IsDeveloperMode() then
-    updateLoca()
-end
+if Ext.Debug.IsDeveloperMode() then updateLoca() end
 
 local deps = {
     VCModuleUUID = "f97b43be-7398-4ea5-8fe2-be7eb3d4b5ca",
-    MCMModuleUUID = "755a8a72-407f-4f0d-9a33-274ac0f0b53d"
+    MCMModuleUUID = "755a8a72-407f-4f0d-9a33-274ac0f0b53d",
 }
 if not Ext.Mod.IsModLoaded(deps.VCModuleUUID) then
-    Ext.Utils.Print(
-        "Volition Cabinet is missing and is a hard requirement. PLEASE MAKE SURE IT IS ENABLED IN YOUR MOD MANAGER.")
+    _P("Volition Cabinet is missing and is a hard requirement. PLEASE MAKE SURE IT IS ENABLED IN YOUR MOD MANAGER.")
 end
 
 if not Ext.Mod.IsModLoaded(deps.MCMModuleUUID) then
-    Ext.Utils.Print(
-        "BG3 Mod Configuration Menu is missing and is a hard requirement. PLEASE MAKE SURE IT IS ENABLED IN YOUR MOD MANAGER.")
+    _P(
+        "BG3 Mod Configuration Menu is missing and is a hard requirement. PLEASE MAKE SURE IT IS ENABLED IN YOUR MOD MANAGER."
+    )
 end
-
 
 ---Ext.Require files at the path
 ---@param path string
@@ -52,7 +50,6 @@ function RequireFiles(path, files)
 end
 
 RequireFiles("Shared/", {
-    "MetaClass",
     "Data/_Init",
     "Helpers/_Init",
     "Classes/_Init",
