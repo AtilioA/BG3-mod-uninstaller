@@ -1,10 +1,10 @@
-Ext.RegisterNetListener("MU_Request_Server_Uninstall_Mod", function(channel, payload)
-    local data = Ext.Json.Parse(payload)
+local UninstalledChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstalled_Mod")
+local UninstallFailedChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstall_Mod_Failed")
+
+Ext.Net.CreateChannel(ModuleUUID, "MU_Request_Server_Uninstall_Mod"):SetHandler(function(data)
     local uuid = data.modUUID
-    local mod = Ext.Mod.GetMod(uuid)
     if not Ext.Mod.IsModLoaded(uuid) then
-        Ext.Net.BroadcastMessage("MU_Uninstall_Mod_Failed",
-            Ext.Json.Stringify({ modUUID = data.modUUID, error = "Mod is not loaded" }))
+        UninstallFailedChannel:Broadcast({ modUUID = data.modUUID, error = "Mod is not loaded" })
         return
     end
 
@@ -14,8 +14,7 @@ end)
 function UninstallMod(modUUID)
     local mod = Ext.Mod.GetMod(modUUID)
     if not Ext.Mod.IsModLoaded(modUUID) then
-        Ext.Net.BroadcastMessage("MU_Uninstall_Mod_Failed",
-            Ext.Json.Stringify({ modUUID = modUUID, error = "Mod is not loaded" }))
+        UninstallFailedChannel:Broadcast({ modUUID = modUUID, error = "Mod is not loaded" })
         return
     end
 
@@ -36,18 +35,19 @@ function UninstallMod(modUUID)
     end, debug.traceback)
 
     if success then
-        Osi.OpenMessageBox(Osi.GetHostCharacter(), "Mod '" ..
-            mod.Info.Name ..
-            "' was uninstalled successfully!\nYou may now disable it in your mod manager.")
+        Osi.OpenMessageBox(
+            Osi.GetHostCharacter(),
+            "Mod '" .. mod.Info.Name .. "' was uninstalled successfully!\nYou may now disable it in your mod manager."
+        )
 
         VCHelpers.Feedback:PlayEffect("a0157444-7bde-6338-b0ce-7659d7fe6ed0")
-        Ext.Net.BroadcastMessage("MU_Uninstalled_Mod", Ext.Json.Stringify({ modUUID = modUUID }))
+        UninstalledChannel:Broadcast({ modUUID = modUUID })
     else
-        Ext.Net.BroadcastMessage("MU_Uninstall_Mod_Failed", Ext.Json.Stringify({ modUUID = modUUID, error = err }))
+        UninstallFailedChannel:Broadcast({ modUUID = modUUID, error = err })
     end
 end
 
-Ext.RegisterNetListener("MU_Server_Should_Load_Templates", function(channel, payload)
+Ext.Net.CreateChannel(ModuleUUID, "MU_Server_Should_Load_Templates"):SetHandler(function()
     VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
     ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
 end)

@@ -6,6 +6,13 @@ local loadingText
 local searchBar
 local allModsToUninstallOptions = {}
 local MOD_SEARCH_BAR_THRESHOLD = 50
+-- Above this load order size, analysis starts only from the button
+local AUTO_ANALYZE_MAX_MODS = 200
+
+local RequestUninstallChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Request_Server_Uninstall_Mod")
+local UninstalledChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstalled_Mod")
+local UninstallFailedChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstall_Mod_Failed")
+local LoadTemplatesChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Server_Should_Load_Templates")
 
 -- Function to create a table with item info
 -- Courtesy of Aahz
@@ -42,13 +49,11 @@ local function createItemInfoTable(tabHeader, icon, rarity, name, statName, desc
         local borderColor = UIHelpers:GetColorByRarity(rarity)
         itemIcon.Border = borderColor
         -- TODO: set size?
-        if itemIcon then
-            itemIcon.IDContext = statName .. "_Icon"
-        end
+        if itemIcon then itemIcon.IDContext = statName .. "_Icon" end
     end
 
-    local itemDescription = descriptionCell:AddText(UIHelpers:Wrap(description or "No description provided.",
-        descriptionWidth or 33))
+    local itemDescription =
+        descriptionCell:AddText(UIHelpers:Wrap(description or "No description provided.", descriptionWidth or 33))
     itemDescription.IDContext = statName .. "_DescriptionText"
 
     return itemInfoTable
@@ -69,8 +74,9 @@ end
 
 local function createModsToUninstallDisclaimer(IMGUIElement)
     local comboTooltip = IMGUIElement:Tooltip()
-    local modListDisclaimer = comboTooltip:AddText(UIHelpers:ReplaceBrWithNewlines(Ext.Loca.GetTranslatedString(
-        "hb94283896cc041b1a1cdaa0dba833fd5a026")))
+    local modListDisclaimer = comboTooltip:AddText(
+        UIHelpers:ReplaceBrWithNewlines(Ext.Loca.GetTranslatedString("hb94283896cc041b1a1cdaa0dba833fd5a026"))
+    )
     modListDisclaimer.IDContext = "ModsToUninstallDisclaimer"
     modListDisclaimer.SameLine = false
 end
@@ -79,9 +85,7 @@ local function createSearchBar(tabHeader, modsToUninstallOptions)
     local showSearchBarSetting = MCM.Get("show_search_bar")
     local shouldShowSearchBar = showSearchBarSetting and #modsToUninstallOptions > MOD_SEARCH_BAR_THRESHOLD
 
-    if not shouldShowSearchBar then
-        return nil
-    end
+    if not shouldShowSearchBar then return nil end
 
     local searchBarTitle = tabHeader:AddText(Ext.Loca.GetTranslatedString("h39a2b05c06c64cf99a65c287804520a7d3ca"))
     searchBarTitle.IDContext = "SearchBarTitle"
@@ -126,19 +130,23 @@ local function updateProgressLabel(progressLabel, message, color)
     end)
 end
 
-
 ---Update the progress label based on the server response
 ---@param progressLabel table|nil The progress label to update
 ---@param data table The parsed JSON data from the server
 ---@param modName string The name of the mod
 local function updateProgressLabelBasedOnResponse(progressLabel, data, modName)
     if data.error then
-        updateProgressLabel(progressLabel,
+        updateProgressLabel(
+            progressLabel,
             VCHelpers.Loca:InterpolateLocalizedMessage("h68949eaf89f44339a89600a38bde25b2c12g", modName, data.error),
-            "#FF0000")
+            "#FF0000"
+        )
     else
-        updateProgressLabel(progressLabel,
-            VCHelpers.Loca:InterpolateLocalizedMessage("h58a9425318654c08953bb78cbe8ef6c1egee", modName), "#00FF00")
+        updateProgressLabel(
+            progressLabel,
+            VCHelpers.Loca:InterpolateLocalizedMessage("h58a9425318654c08953bb78cbe8ef6c1egee", modName),
+            "#00FF00"
+        )
     end
 end
 
@@ -146,9 +154,7 @@ end
 ---@param uninstalledModUUID string The name of the mod that was uninstalled
 ---@param error string|nil The error message if any
 local function updateModsToUninstallOptions(uninstalledModUUID, error)
-    if error then
-        return
-    end
+    if error then return end
 
     for i, option in ipairs(comboBox.Options) do
         local optionUUID = UIHelpers:GetModToUninstallUUID(option)
@@ -157,9 +163,7 @@ local function updateModsToUninstallOptions(uninstalledModUUID, error)
             comboBox.Options[i] = "(UNINSTALLED) " .. option
             table.remove(allModsToUninstallOptions, i)
 
-            if not comboBox.UserData then
-                comboBox.UserData = {}
-            end
+            if not comboBox.UserData then comboBox.UserData = {} end
             comboBox.UserData["Uninstalled"] = comboBox.UserData["Uninstalled"] or {}
             comboBox.UserData["Uninstalled"][optionUUID] = true
             break
@@ -169,13 +173,10 @@ end
 
 ---Handle the response from the server after attempting to uninstall a mod
 ---@param progressLabel table|nil The progress label to update
----@param payload string The JSON-encoded payload from the server
-local function handleUninstallResponse(progressLabel, payload)
-    local data = Ext.Json.Parse(payload)
+---@param data table The payload from the server
+local function handleUninstallResponse(progressLabel, data)
     local mod = Ext.Mod.GetMod(data.modUUID)
-    if not mod then
-        return
-    end
+    if not mod then return end
 
     local modName = mod.Info.Name
     local modUUID = mod.Info.ModuleUUID
@@ -218,9 +219,7 @@ local function createUninstallButton(tabHeader, modsToUninstallOptions, modsComb
 
     button.OnClick = function()
         local selectedMod = modsComboBox.Options[modsComboBox.SelectedIndex + 1]
-        if selectedMod == Ext.Loca.GetTranslatedString("hd1c4fca19088449c9f3b63396070802e7213") then
-            return
-        end
+        if selectedMod == Ext.Loca.GetTranslatedString("hd1c4fca19088449c9f3b63396070802e7213") then return end
 
         local selectedModUUID = UIHelpers:GetModToUninstallUUID(selectedMod)
         button.Visible = false
@@ -229,50 +228,47 @@ local function createUninstallButton(tabHeader, modsToUninstallOptions, modsComb
         -- It's a bit gross, but Lua is even more
         local modName = Ext.Mod.GetMod(selectedModUUID).Info.Name
         if ModsStats[selectedModUUID] and not table.isEmpty(ModsStats[selectedModUUID]) then
-            updateProgressLabel(progressLabel,
-                VCHelpers.Loca:InterpolateLocalizedMessage("hcf9dfc16974d47588d47d561d3bfef79d35a", modName), "#FFA500")
+            updateProgressLabel(
+                progressLabel,
+                VCHelpers.Loca:InterpolateLocalizedMessage("hcf9dfc16974d47588d47d561d3bfef79d35a", modName),
+                "#FFA500"
+            )
         else
-            updateProgressLabel(progressLabel,
-                VCHelpers.Loca:InterpolateLocalizedMessage("h734ab10ba7df492aa740bf47051db188a79c", modName), "#FFA500")
+            updateProgressLabel(
+                progressLabel,
+                VCHelpers.Loca:InterpolateLocalizedMessage("h734ab10ba7df492aa740bf47051db188a79c", modName),
+                "#FFA500"
+            )
         end
 
         -- Request the server to take actions to help uninstalling the mod
-        Ext.Net.PostMessageToServer("MU_Request_Server_Uninstall_Mod", Ext.Json.Stringify({
+        RequestUninstallChannel:SendToServer({
             modUUID = selectedModUUID,
-        }))
+        })
     end
 
-    Ext.RegisterNetListener("MU_Uninstalled_Mod", function(channel, payload)
+    -- Each new button replaces the handlers of the previous one
+    UninstalledChannel:SetHandler(function(payload)
         xpcall(function()
-            if button then
-                button.Visible = false
-            end
-            if progressLabel then
-                progressLabel.SameLine = false
-            end
+            if button then button.Visible = false end
+            if progressLabel then progressLabel.SameLine = false end
         end, function(err)
             -- except pass lmao (this is a hack cause IMGUI is dumb, the button actually exists)
         end)
-        handleUninstallResponse(progressLabel, payload, modsComboBox)
+        handleUninstallResponse(progressLabel, payload)
     end)
 
-    Ext.RegisterNetListener("MU_Uninstall_Mod_Failed", function(channel, payload)
-        if button then
-            button.Visible = true
-        end
-        if progressLabel then
-            progressLabel.SameLine = true
-        end
-        handleUninstallResponse(progressLabel, payload, modsComboBox)
+    UninstallFailedChannel:SetHandler(function(payload)
+        if button then button.Visible = true end
+        if progressLabel then progressLabel.SameLine = true end
+        handleUninstallResponse(progressLabel, payload)
     end)
 
     return button
 end
 
 local function clearModDataGroup(modDataGroup)
-    if not modDataGroup then
-        return
-    end
+    if not modDataGroup then return end
     for _, child in ipairs(modDataGroup.Children or {}) do
         child:Destroy()
     end
@@ -281,29 +277,29 @@ end
 local function renderTemplates(modDataGroup, selectedModUUID)
     local templates = ModsTemplates[selectedModUUID]
     if not templates or table.isEmpty(templates) then
-        local templateText = modDataGroup:AddText(
-            Ext.Loca.GetTranslatedString("hb0be1d2d0151411c9707bce520dd319fc0g1"))
+        local templateText = modDataGroup:AddText(Ext.Loca.GetTranslatedString("hb0be1d2d0151411c9707bce520dd319fc0g1"))
         templateText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#00FF00"))
         return false
     end
 
-    local templateText = modDataGroup:AddText(
-        Ext.Loca.GetTranslatedString("ha7a78a2aa8244ae882559699c1e9e2febffd"))
+    local templateText = modDataGroup:AddText(Ext.Loca.GetTranslatedString("ha7a78a2aa8244ae882559699c1e9e2febffd"))
     templateText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#FF2525"))
     templateText.IDContext = "TemplateText" .. selectedModUUID
 
-    local templateCollapsing = modDataGroup:AddCollapsingHeader(Ext.Loca.GetTranslatedString(
-        "h311204758fa4422395e190b764354040g23b"))
+    local templateCollapsing =
+        modDataGroup:AddCollapsingHeader(Ext.Loca.GetTranslatedString("h311204758fa4422395e190b764354040g23b"))
     templateCollapsing.IDContext = "TemplatesCollapsing" .. selectedModUUID
     templateCollapsing.DefaultOpen = true
 
     for _, template in ipairs(templates) do
-        createItemInfoTable(templateCollapsing,
+        createItemInfoTable(
+            templateCollapsing,
             template.Icon or "",
             template.Rarity,
             template.DisplayName or template.Name or "<Name>",
             template.Stats or "<StatName>",
-            template.Description or Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036"))
+            template.Description or Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036")
+        )
     end
 
     return true
@@ -313,7 +309,7 @@ local function getStatTypeText(entryType)
     local texts = {
         StatusData = Ext.Loca.GetTranslatedString("h75a77c7fd500445b8ed105b43a2eafe58e98"),
         SpellData = Ext.Loca.GetTranslatedString("ha7af21bff6354ed6a9370c35804785afff6a"),
-        PassiveData = Ext.Loca.GetTranslatedString("hdc09f83707854627afe4f861f4a6a95c2g38")
+        PassiveData = Ext.Loca.GetTranslatedString("hdc09f83707854627afe4f861f4a6a95c2g38"),
     }
     return texts[entryType] or Ext.Loca.GetTranslatedString("ha39ba2327d8f44f08efbfb6b762009990f80")
 end
@@ -324,8 +320,7 @@ local function renderStatEntries(modDataGroup, selectedModUUID)
     -- MUDebug(1, stats)
     modDataGroup:AddDummy(0, 5)
     if not stats or table.isEmpty(stats) then
-        local statText = modDataGroup:AddText(
-            Ext.Loca.GetTranslatedString("h5141a574bfeb4a058691f0e1f86ccb43ebff"))
+        local statText = modDataGroup:AddText(Ext.Loca.GetTranslatedString("h5141a574bfeb4a058691f0e1f86ccb43ebff"))
         statText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#00FF00"))
         return false
     end
@@ -341,20 +336,22 @@ local function renderStatEntries(modDataGroup, selectedModUUID)
 
         for _, statEntry in ipairs(statEntries) do
             local stat = Ext.Stats.Get(statEntry)
-            createItemInfoTable(statCollapsing,
+            createItemInfoTable(
+                statCollapsing,
                 stat.Icon or "",
                 nil, -- rarity (not applicable for stats)
                 Ext.Loca.GetTranslatedString(stat.DisplayName) or stat.Name or "<Name>",
                 stat.Name or "<StatName>",
-                Ext.Loca.GetTranslatedString(stat.Description) or
-                Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036"))
+                Ext.Loca.GetTranslatedString(stat.Description)
+                    or Ext.Loca.GetTranslatedString("h11d60dd3992446e8ba94662af4dbef3a0036")
+            )
         end
     end
 
     return true
 end
 
-local localTabHeader, parseGroup
+local localTabHeader, parseGroup, parseButton
 
 local function handleComboBoxChange(modsComboBox, value, modDataGroup, modsToUninstallOptions, uninstallButton)
     local function removePlaceholder(options, comboBox)
@@ -366,10 +363,11 @@ local function handleComboBoxChange(modsComboBox, value, modDataGroup, modsToUni
     end
 
     -- Check if the selected option is the placeholder and do nothing if it is
-    if value.SelectedIndex == 0 and value.Options[1] == Ext.Loca.GetTranslatedString("hd1c4fca19088449c9f3b63396070802e7213") then
-        if uninstallButton then
-            uninstallButton.Visible = false
-        end
+    if
+        value.SelectedIndex == 0
+        and value.Options[1] == Ext.Loca.GetTranslatedString("hd1c4fca19088449c9f3b63396070802e7213")
+    then
+        if uninstallButton then uninstallButton.Visible = false end
         return
     else
         if removePlaceholder(modsToUninstallOptions, modsComboBox) then
@@ -388,10 +386,16 @@ local function handleComboBoxChange(modsComboBox, value, modDataGroup, modsToUni
     end
 
     -- Make uninstallButton not visible if mod is already uninstalled
-    if modsComboBox and modsComboBox.UserData and modsComboBox.UserData["Uninstalled"] and selectedModUUID and modsComboBox.UserData["Uninstalled"][selectedModUUID] then
+    if
+        modsComboBox
+        and modsComboBox.UserData
+        and modsComboBox.UserData["Uninstalled"]
+        and selectedModUUID
+        and modsComboBox.UserData["Uninstalled"][selectedModUUID]
+    then
         uninstallButton.Visible = false
-        local alreadyUninstalledText = modDataGroup:AddText(Ext.Loca.GetTranslatedString(
-            "h2d2b7288bbe147dd891a4af46a99b881aefb"))
+        local alreadyUninstalledText =
+            modDataGroup:AddText(Ext.Loca.GetTranslatedString("h2d2b7288bbe147dd891a4af46a99b881aefb"))
         alreadyUninstalledText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#00DD00"))
         modDataGroup:AddDummy(0, 10)
     end
@@ -403,8 +407,9 @@ local function handleComboBoxChange(modsComboBox, value, modDataGroup, modsToUni
     local renderedStats = renderStatEntries(modDataGroup, selectedModUUID)
 
     if not renderedTemplates and not renderedStats then
-        local _noEntriesText = modDataGroup:AddText(
-            UIHelpers:ReplaceBrWithNewlines(Ext.Loca.GetTranslatedString("h657bb402f5f1479abcac2c774eba5bf15633")))
+        modDataGroup:AddText(
+            UIHelpers:ReplaceBrWithNewlines(Ext.Loca.GetTranslatedString("h657bb402f5f1479abcac2c774eba5bf15633"))
+        )
         uninstallButton.Visible = false
     end
 end
@@ -435,7 +440,6 @@ local function createModDataGroup(tabHeader, modsComboBox, modsToUninstallOption
     modDataGroup.IDContext = "ModDataGroup"
 
     -- Handle the change event for the combo box, which will display the templates for the selected mod
-    local uninstallButton = nil
     modsComboBox.OnChange = function(value)
         updateSelectedMod(modsComboBox, modDataGroup, modsToUninstallOptions)
     end
@@ -465,27 +469,23 @@ local function loadTemplates(tabHeader)
                 VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
                 ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
                 -- Needed cause some load orders might be too big to send via net messages
-                Ext.Net.PostMessageToServer("MU_Server_Should_Load_Templates", "")
+                LoadTemplatesChannel:SendToServer({})
             end
 
             xpcall(getTemplatesAndStats, handleException)
 
             UI.HasLoadedTemplates = true
-            if loadingText then
-                loadingText.Visible = false
-            end
+            if loadingText then loadingText.Visible = false end
 
             local function populateModsToUninstallOptions()
                 local modsToUninstallOptions = UIHelpers:PopulateModsToUninstallOptions()
                 if #modsToUninstallOptions == 0 then
-                    local noModsToUninstallMsg =
-                        "No mods available to uninstall.\nIf you believe this is an error, please provide your SE console log to " ..
-                        Ext.Mod.GetMod(ModuleUUID).Info.Author .. "."
-                    local noModsLabel = parseGroup:AddText(
-                        noModsToUninstallMsg)
+                    local noModsToUninstallMsg = "No mods available to uninstall.\nIf you believe this is an error, please provide your SE console log to "
+                        .. Ext.Mod.GetMod(ModuleUUID).Info.Author
+                        .. "."
+                    local noModsLabel = parseGroup:AddText(noModsToUninstallMsg)
                     noModsLabel.IDContext = "NoModsLabel"
-                    MUWarn(0,
-                        noModsToUninstallMsg)
+                    MUWarn(0, noModsToUninstallMsg)
                     UI.HasTemplates = false
                 else
                     UI.HasTemplates = true
@@ -499,8 +499,8 @@ local function loadTemplates(tabHeader)
                         table.insert(allModsToUninstallOptions, option)
                     end
 
-                    local _uninstallSeparator = createModsToUninstallSeparator(tabHeader)
-                    local _modsToUninstallLabel = createModsToUninstallLabel(tabHeader)
+                    createModsToUninstallSeparator(tabHeader)
+                    createModsToUninstallLabel(tabHeader)
 
                     -- Create search bar if applicable
                     local searchBarElement = createSearchBar(tabHeader, modsToUninstallOptions)
@@ -529,8 +529,9 @@ local function loadTemplates(tabHeader)
                             updateSelectedMod(modsComboBox, modDataGroup, modsToUninstallOptions)
                             if #filteredOptions == 0 then
                                 -- Show a "No results found" message
-                                modsComboBox.Options = { Ext.Loca.GetTranslatedString(
-                                    "h425c81c2ddb6461da4431033fa480aba7cc7") }
+                                modsComboBox.Options = {
+                                    Ext.Loca.GetTranslatedString("h425c81c2ddb6461da4431033fa480aba7cc7"),
+                                }
                             end
                         end
 
@@ -539,17 +540,15 @@ local function loadTemplates(tabHeader)
                         end
                     end
 
-                    if parseGroup then
-                        parseGroup:Destroy()
-                    end
+                    if parseGroup then parseGroup:Destroy() end
                 end
                 return modsToUninstallOptions
             end
 
             xpcall(populateModsToUninstallOptions, handleException)
         elseif UI.HasTemplates then
-            local alreadyLoadedLabel = parseGroup:AddText(
-                Ext.Loca.GetTranslatedString("h60a7d03ee73b4af1845608fec9147d15610e"))
+            local alreadyLoadedLabel =
+                parseGroup:AddText(Ext.Loca.GetTranslatedString("h60a7d03ee73b4af1845608fec9147d15610e"))
             alreadyLoadedLabel.IDContext = "AlreadyLoadedLabel"
             MUSuccess(0, "Templates have already been loaded. You may select a mod to uninstall.")
         end
@@ -561,6 +560,9 @@ local function loadTemplatesWithMessage(tabHeader)
         MUWarn(1, "parseGroup not found")
         return
     end
+    -- Hidden button means analysis already started; prevents duplicate runs
+    if not parseButton.Visible then return end
+    parseButton.Visible = false
 
     loadingText = parseGroup:AddText(Ext.Loca.GetTranslatedString("h444ecd5201e246eab95edf6541363fd338e5"))
     loadingText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#ADD8E6"))
@@ -574,14 +576,12 @@ end
 local function createLoadTemplatesButton(tabHeader)
     parseGroup = tabHeader:AddGroup(Ext.Loca.GetTranslatedString("h5872505ffa094434bf65b4b17b94e8bcg1d1"))
     parseGroup.IDContext = "LoadModDataGroup"
-    local buttonSeparator = parseGroup:AddSeparatorText(Ext.Loca.GetTranslatedString(
-        "h72312e32006341e69d760806936bbfff5121"))
+    local buttonSeparator =
+        parseGroup:AddSeparatorText(Ext.Loca.GetTranslatedString("h72312e32006341e69d760806936bbfff5121"))
     buttonSeparator.IDContext = "LoadTemplatesSeparator"
-    local buttonLabel = parseGroup:AddText(
-        Ext.Loca.GetTranslatedString("h58685c08a5d4413b916ac83e1cd96c2719c4")
-    )
+    local buttonLabel = parseGroup:AddText(Ext.Loca.GetTranslatedString("h58685c08a5d4413b916ac83e1cd96c2719c4"))
     buttonLabel.IDContext = "LoadTemplatesLabel"
-    local parseButton = parseGroup:AddButton(Ext.Loca.GetTranslatedString("h5872505ffa094434bf65b4b17b94e8bcg1d1"))
+    parseButton = parseGroup:AddButton(Ext.Loca.GetTranslatedString("h5872505ffa094434bf65b4b17b94e8bcg1d1"))
     parseButton.IDContext = "LoadTemplatesButton"
 
     parseButton.OnClick = function()
@@ -589,13 +589,17 @@ local function createLoadTemplatesButton(tabHeader)
     end
 end
 
-Mods.BG3MCM.IMGUIAPI:InsertModMenuTab(ModuleUUID, "Features", function(tabHeader)
+MCM.InsertModMenuTab("Features", function(tabHeader)
     localTabHeader = tabHeader
     createLoadTemplatesButton(localTabHeader)
 end)
 
 Ext.ModEvents.BG3MCM["MCM_Mod_Tab_Activated"]:Subscribe(function(eventData)
-    if eventData.modUUID == ModuleUUID and not UI.HasLoadedTemplates then
+    if
+        eventData.modUUID == ModuleUUID
+        and not UI.HasLoadedTemplates
+        and #Ext.Mod.GetLoadOrder() <= AUTO_ANALYZE_MAX_MODS
+    then
         loadTemplatesWithMessage(localTabHeader)
     end
 end)
