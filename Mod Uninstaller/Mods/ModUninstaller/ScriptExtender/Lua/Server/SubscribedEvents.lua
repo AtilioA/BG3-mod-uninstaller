@@ -2,22 +2,25 @@ local UninstalledChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstalled_Mod
 local UninstallFailedChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstall_Mod_Failed")
 
 Ext.Net.CreateChannel(ModuleUUID, "MU_Request_Server_Uninstall_Mod"):SetHandler(function(data)
+    ---@type Guid
     local uuid = data.modUUID
     if not Ext.Mod.IsModLoaded(uuid) then
-        UninstallFailedChannel:Broadcast({ modUUID = data.modUUID, error = "Mod is not loaded" })
+        UninstallFailedChannel:Broadcast({ modUUID = uuid, error = "Mod is not loaded" })
         return
     end
 
     UninstallMod(uuid)
 end)
 
+---@param modUUID Guid
 function UninstallMod(modUUID)
     local mod = Ext.Mod.GetMod(modUUID)
-    if not Ext.Mod.IsModLoaded(modUUID) then
+    if not mod or not Ext.Mod.IsModLoaded(modUUID) then
         UninstallFailedChannel:Broadcast({ modUUID = modUUID, error = "Mod is not loaded" })
         return
     end
 
+    -- Catches any error raised by the uninstall steps so the client gets a failure broadcast
     local success, err = xpcall(function()
         if MCM.Get("delete_items") then
             MUWarn(0, "Deleting " .. #ModsTemplates[modUUID] .. " item templates from mod " .. mod.Info.Name)
@@ -36,7 +39,7 @@ function UninstallMod(modUUID)
 
     if success then
         Osi.OpenMessageBox(
-            Osi.GetHostCharacter(),
+            Osi.GetHostCharacter() or "",
             "Mod '" .. mod.Info.Name .. "' was uninstalled successfully!\nYou may now disable it in your mod manager."
         )
 
@@ -68,6 +71,7 @@ Ext.RegisterConsoleCommand("MU_Uninstall_Mod", function(cmd, modId)
     VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
     ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
 
+    ---@type {Id: string}[]?
     local modTemplates = ModsTemplates[modId]
     if not modTemplates then
         MUWarn(0, "No templates found for mod ID: " .. modId)

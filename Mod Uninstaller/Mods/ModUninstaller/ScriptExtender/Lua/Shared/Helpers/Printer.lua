@@ -1,10 +1,10 @@
-MUPrinter = VolitionCabinetPrinter:New { Prefix = "Mod Uninstaller", ApplyColor = true, DebugLevel = MCM.Get("debug_level") }
+---@type VolitionCabinetPrinter
+MUPrinter =
+    VolitionCabinetPrinter:New({ Prefix = "Mod Uninstaller", ApplyColor = true, DebugLevel = MCM.Get("debug_level") })
 
 -- Update the Printer debug level when the setting is changed, since the value is only used during the object's creation
-Ext.ModEvents.BG3MCM['MCM_Setting_Saved']:Subscribe(function(payload)
-    if not payload or payload.modUUID ~= ModuleUUID or not payload.settingId then
-        return
-    end
+Ext.ModEvents.BG3MCM["MCM_Setting_Saved"]:Subscribe(function(payload)
+    if not payload or payload.modUUID ~= ModuleUUID or not payload.settingId then return end
 
     if payload.settingId == "debug_level" then
         MUDebug(0, "Setting debug level to " .. payload.value)
@@ -12,8 +12,9 @@ Ext.ModEvents.BG3MCM['MCM_Setting_Saved']:Subscribe(function(payload)
     end
 end)
 
-
 -- Helper to combine varargs into a single string.
+---@param ... any
+---@return string
 local function combineArgs(...)
     local args = { ... }
     for i = 1, #args do
@@ -22,11 +23,15 @@ local function combineArgs(...)
     return table.concat(args, " ")
 end
 
+---@param debugLevel integer|string
+---@param ... any
 function MUPrint(debugLevel, ...)
     MUPrinter:SetFontColor(0, 255, 255)
     MUPrinter:Print(debugLevel, ...)
 end
 
+---@param debugLevel integer
+---@param ... any
 function MUTest(debugLevel, ...)
     if debugLevel > 2 then return end
     if debugLevel == 0 then
@@ -38,6 +43,8 @@ function MUTest(debugLevel, ...)
     end
 end
 
+---@param debugLevel integer
+---@param ... any
 function MUSuccess(debugLevel, ...)
     if debugLevel > 2 then return end
     if debugLevel == 0 then
@@ -49,6 +56,8 @@ function MUSuccess(debugLevel, ...)
     end
 end
 
+---@param debugLevel integer
+---@param ... any
 function MUDebug(debugLevel, ...)
     if debugLevel > 2 then return end
     if debugLevel == 0 then
@@ -60,6 +69,8 @@ function MUDebug(debugLevel, ...)
     end
 end
 
+---@param debugLevel integer
+---@param ... any
 function MUWarn(debugLevel, ...)
     if debugLevel > 2 then return end
     if debugLevel == 0 then
@@ -71,6 +82,8 @@ function MUWarn(debugLevel, ...)
     end
 end
 
+---@param debugLevel integer
+---@param ... any
 function MUDump(debugLevel, ...)
     if debugLevel > 2 then return end
     if debugLevel == 0 then
@@ -82,6 +95,9 @@ function MUDump(debugLevel, ...)
     end
 end
 
+-- DumpArray reads its first argument as the array, so this level stays loosely typed.
+---@param debugLevel any
+---@param ... any
 function MUDumpArray(debugLevel, ...)
     if debugLevel > 2 then return end
     if debugLevel == 0 then

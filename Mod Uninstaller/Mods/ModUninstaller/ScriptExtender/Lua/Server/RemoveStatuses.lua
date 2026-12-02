@@ -1,6 +1,7 @@
+---@param statuses string[] Statuses to remove from every entity
 function RemoveStatusesFromEntities(statuses)
     local entities = Ext.Entity.GetAllEntitiesWithUuid()
-    for Guid, entityHandle in pairs(entities) do
+    for Guid, _ in pairs(entities) do
         for _, status in ipairs(statuses) do
             MUWarn(3, "Removing status " .. status .. " from entity " .. Guid)
             Osi.RemoveStatus(Guid, status)
@@ -8,7 +9,9 @@ function RemoveStatusesFromEntities(statuses)
     end
 end
 
+---@param modGuid Guid
 function RemoveStatusesForMod(modGuid)
+    ---@type string[]?
     local statuses = GetStatusesFromMod(modGuid)
 
     if not statuses or table.isEmpty(statuses) then
@@ -32,7 +35,10 @@ function RemoveStatusesForMod(modGuid)
         return
     end
 
-    MUWarn(0, "Removing " .. #modStatuses .. " statuses from all entities for mod " .. Ext.Mod.GetMod(modGuid).Info.Name)
+    MUWarn(
+        0,
+        "Removing " .. #modStatuses .. " statuses from all entities for mod " .. Ext.Mod.GetMod(modGuid).Info.Name
+    )
     RemoveStatusesFromEntities(modStatuses)
     MUSuccess(0, "Removed all statuses from all entities for mod " .. Ext.Mod.GetMod(modGuid).Info.Name)
 end

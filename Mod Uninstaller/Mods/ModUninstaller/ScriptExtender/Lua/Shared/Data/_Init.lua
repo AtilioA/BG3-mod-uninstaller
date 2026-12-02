@@ -1,4 +1,4 @@
 RequireFiles("Shared/Data/", {
-  "VanillaTemplatesIDs",
-  "VanillaStatuses",
+    "VanillaTemplatesIDs",
+    "VanillaStatuses",
 })

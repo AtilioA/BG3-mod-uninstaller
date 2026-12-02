@@ -1,9 +1,10 @@
 -- TODO: understand how to remove passives from all entities
 
+---@param passives string[] Passives to remove from every entity
 function RemovePassivesFromEntities(passives)
     local entities = Ext.Entity.GetAllEntitiesWithUuid()
-    for Guid, entityHandle in pairs(entities) do
-    MUWarn(3, "Removing passives from entity " .. Guid)
+    for Guid, _ in pairs(entities) do
+        MUWarn(3, "Removing passives from entity " .. Guid)
         for _, passive in ipairs(passives) do
             -- MUWarn(3, "Removing passive " .. passive .. " from entity " .. Guid)
             Osi.RemovePassive(Guid, passive)
@@ -11,7 +12,9 @@ function RemovePassivesFromEntities(passives)
     end
 end
 
+---@param modGuid Guid
 function RemovePassivesForMod(modGuid)
+    ---@type string[]?
     local passives = GetPassivesFromMod(modGuid)
 
     if not passives or table.isEmpty(passives) then
@@ -36,7 +39,10 @@ function RemovePassivesForMod(modGuid)
         return
     end
 
-    MUWarn(0, "Removing " .. #modPassives .. " passives from all entities for mod " .. Ext.Mod.GetMod(modGuid).Info.Name)
+    MUWarn(
+        0,
+        "Removing " .. #modPassives .. " passives from all entities for mod " .. Ext.Mod.GetMod(modGuid).Info.Name
+    )
     RemovePassivesFromEntities(modPassives)
     MUSuccess(0, "Removed all passives from all entities for mod " .. Ext.Mod.GetMod(modGuid).Info.Name)
 end

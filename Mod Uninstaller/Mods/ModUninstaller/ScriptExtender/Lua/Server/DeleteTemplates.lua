@@ -1,4 +1,5 @@
 -- TODO: add these items to a container instead
+---@param containerUUID GUIDSTRING
 function MoveAllItemsFromContainer(containerUUID)
     local campChest = VCHelpers.Camp:GetChestTemplateUUID()
     local items = VCHelpers.Inventory:GetInventory(containerUUID)
@@ -9,7 +10,7 @@ function MoveAllItemsFromContainer(containerUUID)
                 -- Recursively move items from nested containers
                 MoveAllItemsFromContainer(item.Guid)
             else
-                local exact, total = Osi.GetStackAmount(item.Guid)
+                local _exact, total = Osi.GetStackAmount(item.Guid)
                 Osi.ToInventory(item.Guid, campChest, total)
                 MUPrint(0, "Moved item: " .. item.Guid .. " (" .. item.Name .. ") to camp chest.")
             end
@@ -17,30 +18,46 @@ function MoveAllItemsFromContainer(containerUUID)
     end
 end
 
+---@param entities table<any, any> Entity handles to scan, keyed by UUID
+---@param templateID Guid Template ID to delete
 function DeleteAllMatchingTemplates(entities, templateID)
+    ---@type Guid[]
     local containersToDelete = {}
 
     for _, entity in pairs(entities) do
-        if entity and entity.ServerItem and entity.ServerItem.Template and entity.ServerItem.Template.Id == templateID then
+        if
+            entity
+            and entity.ServerItem
+            and entity.ServerItem.Template
+            and entity.ServerItem.Template.Id == templateID
+        then
             if Osi.IsContainer(entity.Uuid.EntityUuid) == 1 then
-                MUWarn(1,
-                    "Container " ..
-                    entity.ServerItem.Template.Name ..
-                    " found with UUID: " .. entity.Uuid.EntityUuid .. ". Moving its items to camp chest.")
+                MUWarn(
+                    1,
+                    "Container "
+                        .. entity.ServerItem.Template.Name
+                        .. " found with UUID: "
+                        .. entity.Uuid.EntityUuid
+                        .. ". Moving its items to camp chest."
+                )
                 MoveAllItemsFromContainer(entity.Uuid.EntityUuid)
                 table.insert(containersToDelete, entity.Uuid.EntityUuid)
             else
                 local itemOwner = VCHelpers.Inventory:GetHolder(entity.Uuid.EntityUuid)
                 if itemOwner then
-                    MUWarn(1,
-                        "Item found in inventory of: " ..
-                        VCHelpers.Loca:GetDisplayName(itemOwner.Uuid.EntityUuid) ..
-                        " (" ..
-                        itemOwner.Uuid.EntityUuid ..
-                        ").")
+                    MUWarn(
+                        1,
+                        "Item found in inventory of: "
+                            .. VCHelpers.Loca:GetDisplayName(itemOwner.Uuid.EntityUuid)
+                            .. " ("
+                            .. itemOwner.Uuid.EntityUuid
+                            .. ")."
+                    )
                 end
-                MUWarn(1,
-                    "Deleting entity: " .. entity.ServerItem.Template.Name .. " with UUID: " .. entity.Uuid.EntityUuid)
+                MUWarn(
+                    1,
+                    "Deleting entity: " .. entity.ServerItem.Template.Name .. " with UUID: " .. entity.Uuid.EntityUuid
+                )
                 Osi.RequestDelete(entity.Uuid.EntityUuid)
             end
         end
@@ -57,8 +74,9 @@ function DeleteAllMatchingTemplates(entities, templateID)
 end
 
 --- Delete a table of templates by ID
----@param uuid string The mod UUID
+---@param uuid Guid The mod UUID
 function DeleteTemplatesForMod(uuid)
+    ---@type {Id: string}[]
     local modsTemplatesData = ModsTemplates[uuid]
     local entities = Ext.Entity.GetAllEntitiesWithComponent("ServerItem")
     for _, templateData in pairs(modsTemplatesData) do
@@ -76,11 +94,10 @@ Ext.RegisterConsoleCommand("MU_Delete_Templates_For_Mod", function(cmd, modId)
     VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
     ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
 
-    local modTemplates = ModsTemplates[modId]
-    if not modTemplates then
+    if not ModsTemplates[modId] then
         MUWarn(0, "No templates found for mod ID: " .. modId)
         return
     end
 
-    DeleteTemplatesForMod(modTemplates)
+    DeleteTemplatesForMod(modId)
 end)

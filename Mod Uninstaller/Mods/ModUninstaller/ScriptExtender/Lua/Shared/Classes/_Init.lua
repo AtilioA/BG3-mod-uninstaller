@@ -1,2 +1,1 @@
-RequireFiles("Shared/Classes/", {
-})
+RequireFiles("Shared/Classes/", {})

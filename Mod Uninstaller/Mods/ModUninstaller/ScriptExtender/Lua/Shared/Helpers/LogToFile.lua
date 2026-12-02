@@ -1,4 +1,13 @@
 -- LogToFile module: buffered logging to a unique file in ModUninstallerLogs folder.
+---@class LogToFile
+---@field buffer string[]
+---@field maxBufferSize integer
+---@field flushInterval integer
+---@field timerStarted boolean
+---@field filePath string|nil
+---@field log fun(logType: string, message: string)
+---@field flush fun()
+---@field getFilePath fun(): string
 LogToFile = {}
 LogToFile.buffer = {}
 LogToFile.maxBufferSize = 1000
@@ -13,6 +22,7 @@ local function startFlushTimer()
 end
 
 -- Lazy initialization of a unique file path (only create if needed).
+---@return string
 function LogToFile.getFilePath()
     if not LogToFile.filePath then
         local timestamp = Ext.Utils.MonotonicTime()
@@ -27,24 +37,22 @@ function LogToFile.flush()
         local logContent = table.concat(LogToFile.buffer, "\n") .. "\n"
         local filePath = LogToFile.getFilePath()
         local currentContent = Ext.IO.LoadFile(filePath)
-        if not currentContent then
-            currentContent = ""
-        end
+        if not currentContent then currentContent = "" end
         Ext.IO.SaveFile(filePath, currentContent .. logContent)
         LogToFile.buffer = {}
     end
 end
 
 -- Append a log message to the buffer.
+---@param logType string
+---@param message string
 function LogToFile.log(logType, message)
     table.insert(LogToFile.buffer, logType .. ": " .. message)
     if not LogToFile.timerStarted then
         startFlushTimer()
         LogToFile.timerStarted = true
     end
-    if #LogToFile.buffer >= LogToFile.maxBufferSize then
-        LogToFile.flush()
-    end
+    if #LogToFile.buffer >= LogToFile.maxBufferSize then LogToFile.flush() end
 end
 
 return LogToFile

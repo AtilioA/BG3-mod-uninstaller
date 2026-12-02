@@ -1,8 +1,9 @@
 -- TODO: understand how to remove spells from all entities
 
+---@param spells string[] Spells to remove from every entity
 function RemoveSpellsFromEntities(spells)
     local entities = Ext.Entity.GetAllEntitiesWithUuid()
-    for Guid, entityHandle in pairs(entities) do
+    for Guid, _ in pairs(entities) do
         MUWarn(2, "Removing spells from entity " .. Guid)
         for _, spell in ipairs(spells) do
             -- MUWarn(3, "Removing spell " .. spell .. " from entity " .. Guid)
@@ -11,7 +12,9 @@ function RemoveSpellsFromEntities(spells)
     end
 end
 
+---@param modGuid Guid
 function RemoveSpellsForMod(modGuid)
+    ---@type string[]?
     local spells = GetSpellsFromMod(modGuid)
 
     if not spells or table.isEmpty(spells) then
