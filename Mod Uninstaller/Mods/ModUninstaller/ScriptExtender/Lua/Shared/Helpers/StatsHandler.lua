@@ -6,6 +6,9 @@
 --- Stats entries keyed by mod UUID
 ---@alias ModStatsEntriesByMod table<string, ModStatsEntry>
 
+--- Stat types the uninstaller removes
+MU_STAT_TYPES = { "StatusData", "SpellData", "PassiveData" }
+
 ---@type table<string, boolean>
 local vanillaPaks = {
     ["GustavX"] = true,
@@ -58,43 +61,44 @@ local function addModEntry(statsEntriesByMod, modId, modName, statType, statEntr
     table.insert(statsEntriesByMod[modId].Entries[statType], statEntry)
 end
 
---- Process a stat entry and add it to the statsEntriesByMod table
----@param statsEntriesByMod ModStatsEntriesByMod - The table to store stats entries by mod
----@param statEntry string - The name of the stat entry
----@param statType string - The type of the stat
----@return nil
-local function processStatEntry(statsEntriesByMod, statEntry, statType)
-    local stat = Ext.Stats.Get(statEntry)
-    if not stat then return end
-
-    local modId = stat.OriginalModId
-    local mod = Ext.Mod.GetMod(modId)
-    local modName = (mod and mod.Info.Name) or "Unknown"
-
-    if modName == "Unknown" then logUnknownMod(statEntry, stat, mod) end
-
-    if isVanillaPak(modName) then return end
-
-    addModEntry(statsEntriesByMod, modId, modName, statType, statEntry)
-end
-
----@param statsEntriesByMod ModStatsEntriesByMod
----@param statType string
----@return nil
-local function processStatsType(statsEntriesByMod, statType)
-    local statsEntries = Ext.Stats.GetStats(statType)
-    for _, statEntry in ipairs(statsEntries) do
-        processStatEntry(statsEntriesByMod, statEntry, statType)
-    end
-end
-
+--- Groups stat entries by the mod that added them, sorted by display name; yields inside a TaskRunner task
 ---@param types string[]
+---@param onlyModId string|nil Keep only this mod's entries
 ---@return ModStatsEntriesByMod
-function GetStatsEntriesByMod(types)
+function GetStatsEntriesByMod(types, onlyModId)
     ---@type ModStatsEntriesByMod
     local statsEntriesByMod = {}
-    for _, statType in ipairs(types) do
-        processStatsType(statsEntriesByMod, statType)
+    -- Sort keys are computed during the scan, so the sort comparator stays pure Lua
+    ---@type table<string, string>
+    local sortKeys = {}
+
+    ---@type string[][]
+    local entriesByType = {}
+    local total = 0
+    for i, statType in ipairs(types) do
+        entriesByType[i] = Ext.Stats.GetStats(statType)
+        total = total + #entriesByType[i]
+    end
+
+    local done = 0
+    for i, statType in ipairs(types) do
+        for _, statEntry in ipairs(entriesByType[i]) do
+            done = done + 1
+            local stat = Ext.Stats.Get(statEntry) --[[@as StatusData|SpellData|PassiveData|nil]]
+            if stat and (not onlyModId or stat.OriginalModId == onlyModId) then
+                local modId = stat.OriginalModId
+                local mod = Ext.Mod.GetMod(modId)
+                local modName = (mod and mod.Info.Name) or "Unknown"
+
+                if modName == "Unknown" then logUnknownMod(statEntry, stat, mod) end
+
+                if not isVanillaPak(modName) then
+                    sortKeys[statEntry] = Ext.Loca.GetTranslatedString(stat.DisplayName) or stat.Name
+                    addModEntry(statsEntriesByMod, modId, modName, statType, statEntry)
+                end
+            end
+            MaybeYield(2, 2, done, total)
+        end
     end
 
     for _, modData in pairs(statsEntriesByMod) do
@@ -103,12 +107,7 @@ function GetStatsEntriesByMod(types)
             ---@param b string
             ---@return boolean
             table.sort(statEntries, function(a, b)
-                local statA = Ext.Stats.Get(a) --[[@as StatusData|SpellData|PassiveData|nil]]
-                local statB = Ext.Stats.Get(b) --[[@as StatusData|SpellData|PassiveData|nil]]
-                if not statA or not statB then return a < b end
-                local aName = Ext.Loca.GetTranslatedString(statA.DisplayName) or statA.Name
-                local bName = Ext.Loca.GetTranslatedString(statB.DisplayName) or statB.Name
-                return aName < bName
+                return (sortKeys[a] or a) < (sortKeys[b] or b)
             end)
         end
     end
@@ -116,22 +115,14 @@ function GetStatsEntriesByMod(types)
     return statsEntriesByMod
 end
 
+--- Reads ModsStats, which the caller must fill first (see UninstallMod)
 ---@param modGuid string
 ---@param statsType string
 ---@return string[]
 function GetStatsFromMod(modGuid, statsType)
-    if not ModsStats or table.isEmpty(ModsStats) then
-        ---@type ModStatsEntriesByMod
-        ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
-    end
-
     local modStatsEntries = ModsStats[modGuid]
-
-    if not modStatsEntries or table.isEmpty(modStatsEntries) then return {} end
-
-    if not modStatsEntries.Entries or table.isEmpty(modStatsEntries.Entries) then return {} end
-
-    return modStatsEntries.Entries[statsType]
+    if not modStatsEntries or not modStatsEntries.Entries then return {} end
+    return modStatsEntries.Entries[statsType] or {}
 end
 
 ---@param modGuid string

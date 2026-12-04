@@ -6,6 +6,5 @@ RequireFiles("Server/", {
     "RemovePassives",
 })
 
-VanillaTemplates = {}
 ModsTemplates = {}
 ModsStats = {}

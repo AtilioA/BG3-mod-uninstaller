@@ -1,4 +1,5 @@
 local ITEM_TEMPLATE_TYPE = "item"
+local DATA_PUBLIC = "Data/Public/"
 
 --- One formatted item template row
 ---@class MUFormattedTemplate
@@ -10,11 +11,18 @@ local ITEM_TEMPLATE_TYPE = "item"
 ---@field Stats FixedString
 ---@field Rarity string|nil
 
---- Formatted item rows keyed by template UUID
----@alias MUTemplatesById table<FixedString, MUFormattedTemplate>
-
 --- Modded item rows keyed by mod UUID
 ---@alias MUTemplatesByMod table<FixedString, MUFormattedTemplate[]>
+
+--- Plain copy of a modded item template, safe to keep across yields
+---@class MUTemplateSnapshot
+---@field ModId string
+---@field Id FixedString
+---@field Name string
+---@field Icon FixedString
+---@field Stats FixedString
+---@field TechnicalDescriptionHandle string
+---@field DescriptionHandle string
 
 ---@return string[]
 local function generateVanillaPatterns()
@@ -32,111 +40,80 @@ local function generateVanillaPatterns()
     return vanillaPatterns
 end
 
+local VANILLA_PATTERNS = generateVanillaPatterns()
+
 ---@param filename string
 ---@return boolean
 local function isVanillaFilename(filename)
-    local vanillaPatterns = generateVanillaPatterns()
-
-    for _, pattern in ipairs(vanillaPatterns) do
-        if string.find(filename, pattern) then return true end
+    for _, pattern in ipairs(VANILLA_PATTERNS) do
+        if string.find(filename, pattern, 1, true) then return true end
     end
     return false
 end
 
--- Generate VanillaTemplatesIDs table at runtime
----@return nil
-function GenerateVanillaTemplatesIDs()
-    MUPrint(1, "Generating VanillaTemplatesIDs at runtime...")
-    local templates = Ext.Template.GetAllRootTemplates()
-    local count = 0
+--- Folder right after "Data/Public/" in a template file path
+---@param filePath string
+---@return string|nil
+local function getPublicFolder(filePath)
+    local normalizedFilePath = filePath:gsub("\\", "/")
+    local _, endIndex = normalizedFilePath:find(DATA_PUBLIC, 1, true)
+    if not endIndex then return nil end
+    return normalizedFilePath:sub(endIndex + 1):match("([^/]+)")
+end
 
-    for _templateId, templateData in pairs(templates) do
-        if templateData.TemplateType == ITEM_TEMPLATE_TYPE and isVanillaFilename(templateData.FileName) then
-            ---@cast templateData ItemTemplate
-            VanillaTemplatesIDs[templateData.Id] = true
-            count = count + 1
-        end
+---@param onlyModId string|nil Limit the map to this mod
+---@return table<string, string> modIdByFolder
+local function getModIdByFolder(onlyModId)
+    ---@type table<string, string>
+    local modIdByFolder = {}
+    for _, modId in ipairs(Ext.Mod.GetLoadOrder()) do
+        local mod = Ext.Mod.GetMod(modId)
+        if mod and (not onlyModId or modId == onlyModId) then modIdByFolder[mod.Info.Directory] = modId end
     end
-
-    MUSuccess(1, "Generated VanillaTemplatesIDs with " .. count .. " entries")
+    return modIdByFolder
 end
 
--- Generate VanillaStatuses table at runtime
----@return nil
-function GenerateVanillaStatuses()
-    MUPrint(1, "Generating VanillaStatuses at runtime...")
-    ---@type (FixedString|{ Name: FixedString })[]
-    local statuses = Ext.Stats.GetStats("StatusData")
-    local count = 0
+--- Copies modded item templates into plain tables in one pass; no yields, because template userdata expires
+---@param modIdByFolder table<string, string>
+---@return MUTemplateSnapshot[]
+local function snapshotModdedTemplates(modIdByFolder)
+    local startTime = Ext.Timer.MonotonicTime()
+    ---@type MUTemplateSnapshot[]
+    local snapshots = {}
 
-    -- Reset global table
-    ---@type table<FixedString, boolean>
-    VanillaStatuses = {}
-
-    -- Mark vanilla status entries
-    for _, status in pairs(statuses) do
-        local statusId = status --[[@as FixedString]]
-        if type(status) == "table" and status.Name then statusId = status.Name end
-
-        -- Assume all statuses from Stats.txt are vanilla
-        VanillaStatuses[statusId] = true
-        count = count + 1
-    end
-
-    MUSuccess(1, "Generated VanillaStatuses with " .. count .. " entries")
-end
-
----@param id FixedString
----@return boolean
-local function isVanillaID(id)
-    return VanillaTemplatesIDs[id] == true
-end
-
----@return ItemTemplate[]
-local function getAllVanillaTemplates()
-    local templates = Ext.Template.GetAllRootTemplates()
-
-    local vanillaTemplates = {}
-    for templateId, templateData in pairs(templates) do
-        if templateData.TemplateType == ITEM_TEMPLATE_TYPE and isVanillaFilename(templateData.FileName) then
-            ---@cast templateData ItemTemplate
-            table.insert(vanillaTemplates, templateData)
-        end
-    end
-
-    return vanillaTemplates
-end
-
----@return ItemTemplate[]
----@return ItemTemplate[]
-local function getAllVanillaAndModdedTemplates()
-    local templates = Ext.Template.GetAllRootTemplates()
-
-    local vanillaTemplates = {}
-    local moddedTemplates = {}
-    for templateId, templateData in pairs(templates) do
+    for _, templateData in pairs(Ext.Template.GetAllRootTemplates()) do
         if templateData.TemplateType == ITEM_TEMPLATE_TYPE then
             ---@cast templateData ItemTemplate
-            if isVanillaFilename(templateData.FileName) or isVanillaID(templateData.Id) then
-                table.insert(vanillaTemplates, templateData)
-            else
-                table.insert(moddedTemplates, templateData)
+            local fileName = templateData.FileName
+            local folder = getPublicFolder(fileName)
+            local modId = folder and modIdByFolder[folder]
+            if modId and not VanillaTemplatesIDs[templateData.Id] and not isVanillaFilename(fileName) then
+                table.insert(snapshots, {
+                    ModId = modId,
+                    Id = templateData.Id,
+                    Name = templateData.Name,
+                    Icon = templateData.Icon,
+                    Stats = templateData.Stats,
+                    TechnicalDescriptionHandle = templateData.TechnicalDescription.Handle.Handle,
+                    DescriptionHandle = templateData.Description.Handle.Handle,
+                })
             end
         end
     end
 
-    return vanillaTemplates, moddedTemplates
+    MUPrint(1, string.format("Template snapshot took %d ms", Ext.Timer.MonotonicTime() - startTime))
+    return snapshots
 end
 
----@param templateData ItemTemplate
+---@param snapshot MUTemplateSnapshot
 ---@return MUFormattedTemplate
-local function formatTemplateData(templateData)
-    local description = Ext.Loca.GetTranslatedString(templateData.TechnicalDescription.Handle.Handle)
+local function formatTemplateData(snapshot)
+    local description = Ext.Loca.GetTranslatedString(snapshot.TechnicalDescriptionHandle)
     if not description or description == "" then
-        description = Ext.Loca.GetTranslatedString(templateData.Description.Handle.Handle)
+        description = Ext.Loca.GetTranslatedString(snapshot.DescriptionHandle)
     end
 
-    local templateStats = Ext.Stats.Get(templateData.Stats) --[[@as Armor|Weapon|Object|nil]]
+    local templateStats = Ext.Stats.Get(snapshot.Stats) --[[@as Armor|Weapon|Object|nil]]
     ---@type string|nil
     local rarity = nil
     -- Guards a failed stat read, for example a StatsObject with no rarity row.
@@ -150,133 +127,64 @@ local function formatTemplateData(templateData)
 
     return {
         Description = description,
-        DisplayName = VCHelpers.Loca:GetTranslatedStringFromTemplateUUID(templateData.Id),
-        Icon = templateData.Icon,
-        Id = templateData.Id,
-        Name = templateData.Name,
-        Stats = templateData.Stats,
+        DisplayName = VCHelpers.Loca:GetTranslatedStringFromTemplateUUID(snapshot.Id),
+        Icon = snapshot.Icon,
+        Id = snapshot.Id,
+        Name = snapshot.Name,
+        Stats = snapshot.Stats,
         Rarity = rarity,
     }
 end
 
----@param vanillaTemplates ItemTemplate[]
----@return MUTemplatesById
-local function formatVanillaTemplates(vanillaTemplates)
-    ---@type MUTemplatesById
-    local formattedTemplateData = {}
-    for _, templateData in pairs(vanillaTemplates) do
-        formattedTemplateData[templateData.Id] = formatTemplateData(templateData)
-    end
-    return formattedTemplateData
+--- Snapshots modded item templates into plain tables in one synchronous pass
+---@param onlyModId string|nil Limit the snapshot to this mod
+---@return MUTemplateSnapshot[]
+function SnapshotModdedTemplates(onlyModId)
+    return snapshotModdedTemplates(getModIdByFolder(onlyModId))
 end
 
----@param filePath string
----@param directory string
----@return boolean
-local function checkDirectoryInPath(filePath, directory)
-    -- Normalize the file path and directory to handle differences in path separators, just in case
-    local normalizedFilePath = filePath:gsub("\\", "/")
-    local normalizedDirectory = directory:gsub("\\", "/")
-
-    -- Find the index of "Data/Public" in the file path; mod Directory should be immediately after this
-    local startIndex = normalizedFilePath:find("Data/Public")
-
-    if not startIndex then return false end
-
-    -- Get the first directory immediately after "Data/Public"
-    local relevantPath = normalizedFilePath:sub(startIndex + #"Data/Public/")
-    local firstDirectory = relevantPath:match("([^/]+)")
-
-    -- Check if the first directory matches the given directory
-    return firstDirectory == normalizedDirectory
-end
-
--- Initialize vanilla template and status tables if they haven't been initialized
----@return nil
-function InitializeVanillaTables()
-    MUPrint(1, "Initializing vanilla tables...")
-    GenerateVanillaTemplatesIDs()
-    GenerateVanillaStatuses()
-    MUSuccess(1, "Vanilla tables initialized successfully")
-end
-
----@return MUTemplatesById
+--- Formats and sorts snapshotted item templates by mod; yields inside a TaskRunner task
+---@param snapshots MUTemplateSnapshot[]
 ---@return MUTemplatesByMod
-function GetVanillaAndModsTemplates()
-    -- Ensure vanilla tables are initialized before using them
-    if table.isEmpty(VanillaTemplatesIDs) then InitializeVanillaTables() end
-
-    ---@return MUTemplatesByMod
-    local function getModIdsTable()
-        MUPrint(1, "Fetching mod load order")
-        local loadOrder = Ext.Mod.GetLoadOrder()
-        ---@type MUTemplatesByMod
-        local modIds = {}
-        for _, modId in pairs(loadOrder) do
-            local mod = Ext.Mod.GetMod(modId)
-            if mod then
-                MUPrint(2, "Adding mod to modIds table: " .. modId .. " (" .. mod.Info.Name .. ")")
-                modIds[modId] = {}
-            else
-                MUWarn(2, "Mod not found for modId: " .. modId)
-            end
+function FormatModdedTemplates(snapshots)
+    ---@type MUTemplatesByMod
+    local templatesByMod = {}
+    for i, snapshot in ipairs(snapshots) do
+        local modTemplates = templatesByMod[snapshot.ModId]
+        if not modTemplates then
+            modTemplates = {}
+            templatesByMod[snapshot.ModId] = modTemplates
         end
-        return modIds
+        table.insert(modTemplates, formatTemplateData(snapshot))
+        MaybeYield(1, 2, i, #snapshots)
     end
 
-    ---@param modIds MUTemplatesByMod
-    ---@param templateData ItemTemplate
-    ---@return nil
-    local function addTemplateToMod(modIds, templateData)
-        for modId, _ in pairs(modIds) do
-            local mod = Ext.Mod.GetMod(modId)
-            -- MUDebug(3,
-            --     "Checking if template " ..
-            --     templateData.FileName .. " matches mod " .. modId .. " (" .. mod.Info.Name .. ")")
-            if mod and checkDirectoryInPath(templateData.FileName, mod.Info.Directory) then
-                -- MUPrint(3,
-                --     "Template matches mod directory: " ..
-                --     modId .. "(" .. mod.Info.Name .. ") in " .. templateData.FileName)
-                table.insert(modIds[modId], formatTemplateData(templateData))
-            end
-        end
-    end
-
-    ---@param moddedTemplates ItemTemplate[]
-    ---@return MUTemplatesByMod
-    local function assignTemplatesToMods(moddedTemplates)
-        MUPrint(1, "Assigning templates to mods")
-        local modIds = getModIdsTable()
-        for _, templateData in pairs(moddedTemplates) do
-            addTemplateToMod(modIds, templateData)
-        end
-        return modIds
-    end
-
-    MUPrint(1, "Getting all vanilla and modded templates")
-    local vanillaTemplates, moddedTemplates = getAllVanillaAndModdedTemplates()
-
-    local formattedVanillaTemplates = formatVanillaTemplates(vanillaTemplates)
-    local formattedModdedTemplates = assignTemplatesToMods(moddedTemplates)
-
-    -- Sort templates alphabetically by their DisplayName name
-    for modId, templates in pairs(formattedModdedTemplates) do
+    for _, templates in pairs(templatesByMod) do
+        ---@param a MUFormattedTemplate
+        ---@param b MUFormattedTemplate
+        ---@return boolean
         table.sort(templates, function(a, b)
-            local aName = a.DisplayName or a.Name
-            local bName = b.DisplayName or b.Name
-            return aName < bName
+            return (a.DisplayName or a.Name) < (b.DisplayName or b.Name)
         end)
     end
 
-    return formattedVanillaTemplates, formattedModdedTemplates
+    return templatesByMod
+end
+
+--- Modded item templates grouped by mod and sorted by name; yields inside a TaskRunner task
+---@param onlyModId string|nil Scan only this mod
+---@return MUTemplatesByMod
+function GetModsTemplates(onlyModId)
+    return FormatModdedTemplates(SnapshotModdedTemplates(onlyModId))
 end
 
 ---@return nil
 local function dumpAllVanillaTemplates()
-    local vanillaTemplates = getAllVanillaTemplates()
     local vanillaTemplateTable = {}
-    for _, templateData in pairs(vanillaTemplates) do
-        table.insert(vanillaTemplateTable, templateData.Id)
+    for _, templateData in pairs(Ext.Template.GetAllRootTemplates()) do
+        if templateData.TemplateType == ITEM_TEMPLATE_TYPE and isVanillaFilename(templateData.FileName) then
+            table.insert(vanillaTemplateTable, templateData.Id)
+        end
     end
     Ext.IO.SaveFile("VanillaTemplates.json", Ext.DumpExport(vanillaTemplateTable))
 end

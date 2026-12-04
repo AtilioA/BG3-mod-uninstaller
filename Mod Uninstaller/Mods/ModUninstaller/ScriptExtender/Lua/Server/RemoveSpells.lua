@@ -50,7 +50,7 @@ Ext.RegisterConsoleCommand("MU_Remove_Spells", function(cmd, modGuid)
         return
     end
 
-    -- VanillaSpells, ModsSpells = GetVanillaAndModsSpells()
+    ModsStats = GetStatsEntriesByMod(MU_STAT_TYPES, modGuid)
 
     RemoveSpellsForMod(modGuid)
 end)

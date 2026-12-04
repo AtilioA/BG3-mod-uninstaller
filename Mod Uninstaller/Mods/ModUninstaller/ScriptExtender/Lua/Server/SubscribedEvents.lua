@@ -1,17 +1,16 @@
 local UninstalledChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstalled_Mod")
 local UninstallFailedChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstall_Mod_Failed")
 
+-- One uninstall at a time; each one scans and changes game state
+local isUninstalling = false
+
 Ext.Net.CreateChannel(ModuleUUID, "MU_Request_Server_Uninstall_Mod"):SetHandler(function(data)
     ---@type Guid
     local uuid = data.modUUID
-    if not Ext.Mod.IsModLoaded(uuid) then
-        UninstallFailedChannel:Broadcast({ modUUID = uuid, error = "Mod is not loaded" })
-        return
-    end
-
     UninstallMod(uuid)
 end)
 
+--- Scans the mod's items and stats over several ticks, then removes them
 ---@param modUUID Guid
 function UninstallMod(modUUID)
     local mod = Ext.Mod.GetMod(modUUID)
@@ -19,62 +18,56 @@ function UninstallMod(modUUID)
         UninstallFailedChannel:Broadcast({ modUUID = modUUID, error = "Mod is not loaded" })
         return
     end
+    local modName = mod.Info.Name
+    if isUninstalling then
+        UninstallFailedChannel:Broadcast({ modUUID = modUUID, error = "Another mod is being uninstalled" })
+        return
+    end
+    isUninstalling = true
 
-    -- Catches any error raised by the uninstall steps so the client gets a failure broadcast
-    local success, err = xpcall(function()
+    TaskRunner.Run(function()
         if MCM.Get("delete_items") then
-            MUWarn(0, "Deleting " .. #ModsTemplates[modUUID] .. " item templates from mod " .. mod.Info.Name)
+            ModsTemplates = GetModsTemplates(modUUID)
+            ModsTemplates[modUUID] = ModsTemplates[modUUID] or {}
+            MUWarn(0, "Deleting " .. #ModsTemplates[modUUID] .. " item templates from mod " .. modName)
             DeleteTemplatesForMod(modUUID)
-            MUSuccess(0, "Deleted all item templates from mod " .. mod.Info.Name)
+            MUSuccess(0, "Deleted all item templates from mod " .. modName)
         end
         if MCM.Get("remove_stats") then
-            MUWarn(0, "Removing statuses from mod " .. mod.Info.Name)
+            ModsStats = GetStatsEntriesByMod(MU_STAT_TYPES, modUUID)
+            MUWarn(0, "Removing statuses from mod " .. modName)
             RemoveStatusesForMod(modUUID)
-            MUWarn(0, "Removing spells from mod " .. mod.Info.Name)
+            MUWarn(0, "Removing spells from mod " .. modName)
             RemoveSpellsForMod(modUUID)
-            MUWarn(0, "Removing passives from mod " .. mod.Info.Name)
+            MUWarn(0, "Removing passives from mod " .. modName)
             RemovePassivesForMod(modUUID)
         end
-    end, debug.traceback)
+    end, {
+        OnComplete = function()
+            isUninstalling = false
+            Osi.OpenMessageBox(
+                Osi.GetHostCharacter() or "",
+                "Mod '" .. modName .. "' was uninstalled successfully!\nYou may now disable it in your mod manager."
+            )
 
-    if success then
-        Osi.OpenMessageBox(
-            Osi.GetHostCharacter() or "",
-            "Mod '" .. mod.Info.Name .. "' was uninstalled successfully!\nYou may now disable it in your mod manager."
-        )
-
-        VCHelpers.Feedback:PlayEffect("a0157444-7bde-6338-b0ce-7659d7fe6ed0")
-        UninstalledChannel:Broadcast({ modUUID = modUUID })
-    else
-        UninstallFailedChannel:Broadcast({ modUUID = modUUID, error = err })
-    end
+            VCHelpers.Feedback:PlayEffect("a0157444-7bde-6338-b0ce-7659d7fe6ed0")
+            UninstalledChannel:Broadcast({ modUUID = modUUID })
+        end,
+        OnError = function(err)
+            isUninstalling = false
+            UninstallFailedChannel:Broadcast({ modUUID = modUUID, error = err })
+        end,
+    })
 end
-
-Ext.Net.CreateChannel(ModuleUUID, "MU_Server_Should_Load_Templates"):SetHandler(function()
-    VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
-    ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
-end)
 
 Ext.RegisterConsoleCommand("MU_Uninstall_Mod", function(cmd, modId)
     if not modId then
         MUWarn(0, "No mod ID provided.\nUsage: !" .. cmd .. " <modGuid>")
-
         return
     end
 
-    local mod = Ext.Mod.GetMod(modId)
-    if not mod then
+    if not Ext.Mod.GetMod(modId) then
         MUWarn(0, "Mod not found for UUID: " .. modId .. ". Are you sure you have informed the correct mod UUID?")
-        return
-    end
-
-    VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
-    ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
-
-    ---@type {Id: string}[]?
-    local modTemplates = ModsTemplates[modId]
-    if not modTemplates then
-        MUWarn(0, "No templates found for mod ID: " .. modId)
         return
     end
 

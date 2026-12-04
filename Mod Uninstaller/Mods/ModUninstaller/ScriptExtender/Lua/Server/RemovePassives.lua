@@ -53,5 +53,6 @@ Ext.RegisterConsoleCommand("MU_Remove_Passives", function(cmd, modGuid)
         return
     end
 
+    ModsStats = GetStatsEntriesByMod(MU_STAT_TYPES, modGuid)
     RemovePassivesForMod(modGuid)
 end)

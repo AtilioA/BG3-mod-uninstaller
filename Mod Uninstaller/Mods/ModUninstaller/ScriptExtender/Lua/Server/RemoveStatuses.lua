@@ -49,8 +49,7 @@ Ext.RegisterConsoleCommand("MU_Remove_Statuses", function(cmd, modGuid)
         return
     end
 
-    VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
-    ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
+    ModsStats = GetStatsEntriesByMod(MU_STAT_TYPES, modGuid)
 
     RemoveStatusesForMod(modGuid)
 end)

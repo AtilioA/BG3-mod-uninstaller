@@ -21,7 +21,7 @@ local searchBar
 local allModsToUninstallOptions = {}
 local MOD_SEARCH_BAR_THRESHOLD = 50
 -- Above this load order size, analysis starts only from the button
-local AUTO_ANALYZE_MAX_MODS = 200
+local AUTO_ANALYZE_MOD_LIMIT = 2000
 local ITEM_DESCRIPTION_WRAP_WIDTH = 33
 local STATS_LIST_TOP_SPACING = 5
 local UNINSTALLED_NOTICE_SPACING = 10
@@ -29,7 +29,6 @@ local UNINSTALLED_NOTICE_SPACING = 10
 local RequestUninstallChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Request_Server_Uninstall_Mod")
 local UninstalledChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstalled_Mod")
 local UninstallFailedChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Uninstall_Mod_Failed")
-local LoadTemplatesChannel = Ext.Net.CreateChannel(ModuleUUID, "MU_Server_Should_Load_Templates")
 
 -- Function to create a table with item info (Icon, Rarity, Name, StatName, Description)
 -- Courtesy of Aahz
@@ -526,115 +525,103 @@ local function getModsToUninstallObject()
 end
 
 ---@param tabHeader ExtuiTreeParent The parent element
-local function loadTemplates(tabHeader)
+---@param err string The error message
+local function showAnalysisError(tabHeader, err)
+    if tabHeader then
+        local errorText = tabHeader:AddText("Error occurred while analyzing mod data:\n" .. err)
+        errorText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#FF2525"))
+    else
+        MUWarn(0, "Error occurred while analyzing mod data: " .. err)
+    end
+end
+
+--- Builds the mod list after analysis has filled ModsTemplates and ModsStats
+---@param tabHeader ExtuiTreeParent The parent element
+local function showModsToUninstall(tabHeader)
     ---@param err string The error message
     local function handleException(err)
-        if tabHeader then
-            local errorText = tabHeader:AddText("Error occurred in loadTemplates function:\n" .. err)
-            errorText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#FF2525"))
-        else
-            MUWarn(0, "Error occurred in loadTemplates function: " .. err)
-        end
+        showAnalysisError(tabHeader, err)
     end
 
-    -- xpcall: template or stat loading can fail on a broken mod
+    -- xpcall: UI building can fail on a broken mod
     xpcall(function()
-        if not UI.HasLoadedTemplates then
-            local function getTemplatesAndStats()
-                -- Initialize vanilla tables at runtime
-                InitializeVanillaTables()
-                VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
-                ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
-                -- Needed cause some load orders might be too big to send via net messages
-                LoadTemplatesChannel:SendToServer({})
-            end
+        UI.HasLoadedTemplates = true
+        if loadingText then loadingText.Visible = false end
 
-            -- xpcall: Ext template and stat calls can fail on a broken mod
-            xpcall(getTemplatesAndStats, handleException)
+        ---@return string[] modsToUninstallOptions The mod options to uninstall
+        local function populateModsToUninstallOptions()
+            ---@type string[]
+            local modsToUninstallOptions = UIHelpers:PopulateModsToUninstallOptions()
+            if #modsToUninstallOptions == 0 then
+                local noModsToUninstallMsg = "No mods available to uninstall.\nIf you believe this is an error, please provide your SE console log to "
+                    .. Ext.Mod.GetMod(ModuleUUID).Info.Author
+                    .. "."
+                local noModsLabel = parseGroup:AddText(noModsToUninstallMsg)
+                noModsLabel.IDContext = "NoModsLabel"
+                MUWarn(0, noModsToUninstallMsg)
+                UI.HasTemplates = false
+            else
+                UI.HasTemplates = true
+                local modsToUninstallOptionsDump = Ext.DumpExport(modsToUninstallOptions)
+                MUDebug(1, modsToUninstallOptionsDump)
+                UIHelpers:SortModUUIDTableByModName(modsToUninstallOptions)
 
-            UI.HasLoadedTemplates = true
-            if loadingText then loadingText.Visible = false end
-
-            ---@return string[] modsToUninstallOptions The mod options to uninstall
-            local function populateModsToUninstallOptions()
-                ---@type string[]
-                local modsToUninstallOptions = UIHelpers:PopulateModsToUninstallOptions()
-                if #modsToUninstallOptions == 0 then
-                    local noModsToUninstallMsg = "No mods available to uninstall.\nIf you believe this is an error, please provide your SE console log to "
-                        .. Ext.Mod.GetMod(ModuleUUID).Info.Author
-                        .. "."
-                    local noModsLabel = parseGroup:AddText(noModsToUninstallMsg)
-                    noModsLabel.IDContext = "NoModsLabel"
-                    MUWarn(0, noModsToUninstallMsg)
-                    UI.HasTemplates = false
-                else
-                    UI.HasTemplates = true
-                    local modsToUninstallOptionsDump = Ext.DumpExport(modsToUninstallOptions)
-                    MUDebug(1, modsToUninstallOptionsDump)
-                    UIHelpers:SortModUUIDTableByModName(modsToUninstallOptions)
-
-                    -- Store the full list of mods for filtering
-                    allModsToUninstallOptions = {}
-                    for _, option in ipairs(modsToUninstallOptions) do
-                        table.insert(allModsToUninstallOptions, option)
-                    end
-
-                    createModsToUninstallSeparator(tabHeader)
-                    createModsToUninstallLabel(tabHeader)
-
-                    -- Create search bar if applicable
-                    local searchBarElement = createSearchBar(tabHeader, modsToUninstallOptions)
-
-                    local modsComboBox = createModsComboBox(tabHeader, modsToUninstallOptions)
-                    local modDataGroup = createModDataGroup(tabHeader, modsComboBox, modsToUninstallOptions)
-
-                    -- Set up search bar filtering if it was created
-                    if searchBarElement then
-                        ---@param query string The search query typed by the player
-                        local function handleSearchInput(query)
-                            ---@type string[]
-                            local filteredOptions
-
-                            if query == "" then
-                                -- If search is empty, show all mods
-                                filteredOptions = getModsToUninstallObject()
-                            else
-                                -- Filter the mod options based on search query
-                                filteredOptions = UIHelpers:FilterModOptions(getModsToUninstallObject(), query)
-                            end
-
-                            -- Update the combobox with filtered options
-                            updateComboBoxWithFilteredOptions(modsComboBox, filteredOptions)
-
-                            -- Select the first option in the filtered list if there are results
-                            modsComboBox.SelectedIndex = 1
-                            updateSelectedMod(modsComboBox, modDataGroup, modsToUninstallOptions)
-                            if #filteredOptions == 0 then
-                                -- Show a "No results found" message
-                                modsComboBox.Options = {
-                                    Ext.Loca.GetTranslatedString("h425c81c2ddb6461da4431033fa480aba7cc7"),
-                                }
-                            end
-                        end
-
-                        searchBarElement.OnChange = function(input)
-                            handleSearchInput(input.Text or "")
-                        end
-                    end
-
-                    if parseGroup then parseGroup:Destroy() end
+                -- Store the full list of mods for filtering
+                allModsToUninstallOptions = {}
+                for _, option in ipairs(modsToUninstallOptions) do
+                    table.insert(allModsToUninstallOptions, option)
                 end
-                return modsToUninstallOptions
-            end
 
-            -- xpcall: Ext lookups can fail while the options are collected
-            xpcall(populateModsToUninstallOptions, handleException)
-        elseif UI.HasTemplates then
-            local alreadyLoadedLabel =
-                parseGroup:AddText(Ext.Loca.GetTranslatedString("h60a7d03ee73b4af1845608fec9147d15610e"))
-            alreadyLoadedLabel.IDContext = "AlreadyLoadedLabel"
-            MUSuccess(0, "Templates have already been loaded. You may select a mod to uninstall.")
+                createModsToUninstallSeparator(tabHeader)
+                createModsToUninstallLabel(tabHeader)
+
+                -- Create search bar if applicable
+                local searchBarElement = createSearchBar(tabHeader, modsToUninstallOptions)
+
+                local modsComboBox = createModsComboBox(tabHeader, modsToUninstallOptions)
+                local modDataGroup = createModDataGroup(tabHeader, modsComboBox, modsToUninstallOptions)
+
+                -- Set up search bar filtering if it was created
+                if searchBarElement then
+                    ---@param query string The search query typed by the player
+                    local function handleSearchInput(query)
+                        ---@type string[]
+                        local filteredOptions
+
+                        if query == "" then
+                            -- If search is empty, show all mods
+                            filteredOptions = getModsToUninstallObject()
+                        else
+                            -- Filter the mod options based on search query
+                            filteredOptions = UIHelpers:FilterModOptions(getModsToUninstallObject(), query)
+                        end
+
+                        -- Update the combobox with filtered options
+                        updateComboBoxWithFilteredOptions(modsComboBox, filteredOptions)
+
+                        -- Select the first option in the filtered list if there are results
+                        modsComboBox.SelectedIndex = 1
+                        updateSelectedMod(modsComboBox, modDataGroup, modsToUninstallOptions)
+                        if #filteredOptions == 0 then
+                            -- Show a "No results found" message
+                            modsComboBox.Options = {
+                                Ext.Loca.GetTranslatedString("h425c81c2ddb6461da4431033fa480aba7cc7"),
+                            }
+                        end
+                    end
+
+                    searchBarElement.OnChange = function(input)
+                        handleSearchInput(input.Text or "")
+                    end
+                end
+
+                if parseGroup then parseGroup:Destroy() end
+            end
+            return modsToUninstallOptions
         end
+
+        -- xpcall: Ext lookups can fail while the options are collected
+        xpcall(populateModsToUninstallOptions, handleException)
     end, handleException)
 end
 
@@ -648,13 +635,34 @@ local function loadTemplatesWithMessage(tabHeader)
     if not parseButton.Visible then return end
     parseButton.Visible = false
 
-    loadingText = parseGroup:AddText(Ext.Loca.GetTranslatedString("h444ecd5201e246eab95edf6541363fd338e5"))
+    local loadingMessage = Ext.Loca.GetTranslatedString("h444ecd5201e246eab95edf6541363fd338e5")
+    loadingText = parseGroup:AddText(loadingMessage)
     loadingText:SetColor("Text", VCHelpers.Color:hex_to_rgba("#ADD8E6"))
 
-    -- Add a small delay so the loading text is displayed before processing starts
-    VCHelpers.Timer:OnTicks(2, function()
-        loadTemplates(tabHeader)
-    end)
+    -- Analysis runs over many ticks, so the game keeps rendering
+    TaskRunner.Run(function()
+        return GetModsTemplates(), GetStatsEntriesByMod(MU_STAT_TYPES)
+    end, {
+        OnProgress = function(progress)
+            loadingText.Label = string.format(
+                "%s [%d/%d] %d / %d",
+                loadingMessage,
+                progress.Stage,
+                progress.StageCount,
+                progress.Done,
+                progress.Total
+            )
+        end,
+        OnComplete = function(templates, stats)
+            ModsTemplates, ModsStats = templates, stats
+            showModsToUninstall(tabHeader)
+        end,
+        OnError = function(err)
+            loadingText.Visible = false
+            parseButton.Visible = true
+            showAnalysisError(tabHeader, err)
+        end,
+    })
 end
 
 ---@param tabHeader ExtuiTreeParent The parent element
@@ -683,7 +691,7 @@ Ext.ModEvents.BG3MCM["MCM_Mod_Tab_Activated"]:Subscribe(function(eventData)
     if
         eventData.modUUID == ModuleUUID
         and not UI.HasLoadedTemplates
-        and #Ext.Mod.GetLoadOrder() <= AUTO_ANALYZE_MAX_MODS
+        and #Ext.Mod.GetLoadOrder() <= AUTO_ANALYZE_MOD_LIMIT
     then
         loadTemplatesWithMessage(localTabHeader)
     end

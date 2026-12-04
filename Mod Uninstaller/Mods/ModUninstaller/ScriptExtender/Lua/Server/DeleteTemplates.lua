@@ -91,8 +91,7 @@ Ext.RegisterConsoleCommand("MU_Delete_Templates_For_Mod", function(cmd, modId)
         return
     end
 
-    VanillaTemplates, ModsTemplates = GetVanillaAndModsTemplates()
-    ModsStats = GetStatsEntriesByMod({ "StatusData", "SpellData", "PassiveData" })
+    ModsTemplates = GetModsTemplates(modId)
 
     if not ModsTemplates[modId] then
         MUWarn(0, "No templates found for mod ID: " .. modId)
