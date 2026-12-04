@@ -40,10 +40,10 @@
           <attribute id="Tags" type="LSString" value="" />
           <attribute id="StartupLevelName" type="FixedString" value="" />
           <attribute id="UUID" type="FixedString" value="163484d1-8511-4a95-8061-1ede8838b28b" />
-          <attribute id="Version64" type="int64" value="37013961584934912" />
+          <attribute id="Version64" type="int64" value="37154696925806592" />
           <children>
             <node id="PublishVersion">
-              <attribute id="Version64" type="int64" value="37013961584934912" />
+              <attribute id="Version64" type="int64" value="37154696925806592" />
             </node>
             <node id="Scripts" />
           </children>
